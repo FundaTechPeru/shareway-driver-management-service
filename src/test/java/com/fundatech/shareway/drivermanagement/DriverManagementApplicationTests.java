@@ -51,4 +51,15 @@ class DriverManagementApplicationTests {
 				.andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"));
 	}
 
+	@Test
+	void openApiDocumentsTheVerificationEndpoints() throws Exception {
+		mockMvc.perform(get("/v3/api-docs"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['202']").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['403']").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/auth/email/verify'].post.responses['410']").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/auth/2fa/verify'].post.responses['401']").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/auth/challenges/resend'].post.responses['429']").exists());
+	}
+
 }
