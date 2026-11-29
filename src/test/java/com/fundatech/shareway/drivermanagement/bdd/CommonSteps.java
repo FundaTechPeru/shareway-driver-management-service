@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import io.cucumber.java.en.Then;
 
@@ -35,6 +36,12 @@ public class CommonSteps {
     public void theResponseFieldShouldBe(String field, String expected) {
         Object actual = context.read("$." + field);
         assertThat(String.valueOf(actual)).isEqualTo(expected);
+    }
+
+    @Then("the response should not contain the field {string}")
+    public void theResponseShouldNotContainTheField(String field) {
+        Map<String, Object> body = context.read("$");
+        assertThat(body).as("response body %s", context.lastBody()).doesNotContainKey(field);
     }
 
     @Then("the response should contain {int} items")
