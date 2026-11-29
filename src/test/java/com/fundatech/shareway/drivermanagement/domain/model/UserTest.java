@@ -49,6 +49,31 @@ class UserTest {
         assertThat(user.getLicenseNumber()).isEqualTo("Q12345678");
     }
 
+    @Test
+    void newPassengerStartsWithAnUnverifiedEmail() {
+        User user = passenger();
+
+        assertThat(user.isEmailVerified()).isFalse();
+
+        user.markEmailVerified();
+
+        assertThat(user.isEmailVerified()).isTrue();
+    }
+
+    @Test
+    void administratorCreatedFromConfigurationIsVerified() {
+        User admin = User.createAdmin("admin@shareway.pe", "hash", "ShareWay Administrator", "+51900000000");
+
+        assertThat(admin.isEmailVerified()).isTrue();
+    }
+
+    @Test
+    void masksTheLocalPartOfTheEmail() {
+        assertThat(passenger().maskedEmail()).isEqualTo("c***@upc.edu.pe");
+        assertThat(User.registerPassenger("l@gmail.com", "hash", "L", "+51987654321").maskedEmail())
+                .isEqualTo("l***@gmail.com");
+    }
+
     private static User passenger() {
         return User.registerPassenger("carlos.diaz@upc.edu.pe", "hash", "Carlos Diaz", "+51987654321");
     }
