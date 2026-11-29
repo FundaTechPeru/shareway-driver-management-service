@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
 
+import com.fundatech.shareway.drivermanagement.domain.model.VerificationPurpose;
+
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
@@ -61,7 +63,17 @@ public class AuthSteps {
         assertThat((Integer) context.read("$.expiresIn")).isEqualTo(3600);
     }
 
+    /** Registers an account and confirms its email with the code that was sent, as a real user would. */
     static void registerUser(ScenarioContext context, String email, String password) {
+        registerUnverifiedUser(context, email, password);
+        context.postJson("/api/v1/auth/email/verify", Map.of(
+                "challengeId", context.currentChallengeId().toString(),
+                "code", context.emails().lastCode(email, VerificationPurpose.EMAIL_VERIFICATION)));
+        assertThat(context.lastStatus()).as(context.lastBody()).isEqualTo(200);
+    }
+
+    static void registerUnverifiedUser(ScenarioContext context, String email, String password) {
+        context.clearToken();
         context.postJson("/api/v1/auth/register", Map.of(
                 "email", email,
                 "password", password,
@@ -70,9 +82,15 @@ public class AuthSteps {
         assertThat(context.lastStatus()).as(context.lastBody()).isEqualTo(201);
     }
 
+    /** Logs in and, when two-factor login is on, completes it with the emailed code. */
     static void logIn(ScenarioContext context, String email, String password) {
         context.clearToken();
         context.postJson("/api/v1/auth/login", Map.of("email", email, "password", password));
+        if (context.lastStatus() == 202) {
+            context.postJson("/api/v1/auth/2fa/verify", Map.of(
+                    "challengeId", context.currentChallengeId().toString(),
+                    "code", context.emails().lastCode(email, VerificationPurpose.LOGIN_2FA)));
+        }
         assertThat(context.lastStatus()).as(context.lastBody()).isEqualTo(200);
         context.logIn(email, context.read("$.accessToken"));
     }

@@ -14,10 +14,11 @@ public record UserResponse(
         String phone,
         Role role,
         DriverStatus driverStatus,
+        boolean emailVerified,
         Instant createdAt) {
 
     public static UserResponse from(User user) {
         return new UserResponse(user.getId(), user.getEmail(), user.getFullName(), user.getPhone(),
-                user.getRole(), user.getDriverStatus(), user.getCreatedAt());
+                user.getRole(), user.getDriverStatus(), user.isEmailVerified(), user.getCreatedAt());
     }
 }

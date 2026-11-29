@@ -29,14 +29,22 @@ public class ScenarioContext {
 
     private final MockMvc mockMvc;
     private final JsonMapper jsonMapper;
+    private final RecordingEmailSender emails;
     private final Map<String, UUID> rememberedIds = new HashMap<>();
     private String currentToken;
     private String currentEmail;
     private MvcResult lastResult;
+    private UUID currentChallengeId;
 
-    public ScenarioContext(MockMvc mockMvc, JsonMapper jsonMapper) {
+    public ScenarioContext(MockMvc mockMvc, JsonMapper jsonMapper, RecordingEmailSender emails) {
         this.mockMvc = mockMvc;
         this.jsonMapper = jsonMapper;
+        this.emails = emails;
+    }
+
+    /** The emails sent during the scenario, to read the one-time codes. */
+    public RecordingEmailSender emails() {
+        return emails;
     }
 
     public void logIn(String email, String token) {
@@ -99,11 +107,37 @@ public class ScenarioContext {
         } catch (Exception ex) {
             throw new IllegalStateException("Request failed", ex);
         }
+        rememberChallengeFromLastResponse();
         return lastResult;
+    }
+
+    /** The challenge of the last register or login response that carried one. */
+    public UUID currentChallengeId() {
+        if (currentChallengeId == null) {
+            throw new IllegalStateException("No challenge was returned in this scenario");
+        }
+        return currentChallengeId;
+    }
+
+    public void useChallenge(UUID challengeId) {
+        this.currentChallengeId = challengeId;
+    }
+
+    public String lastHeader(String name) {
+        return lastResult.getResponse().getHeader(name);
     }
 
     public int lastStatus() {
         return lastResult.getResponse().getStatus();
+    }
+
+    private void rememberChallengeFromLastResponse() {
+        String body = lastBody();
+        if (!body.contains("\"challengeId\"")) {
+            return;
+        }
+        String id = JsonPath.read(body, "$.challengeId");
+        currentChallengeId = UUID.fromString(id);
     }
 
     public String lastBody() {
