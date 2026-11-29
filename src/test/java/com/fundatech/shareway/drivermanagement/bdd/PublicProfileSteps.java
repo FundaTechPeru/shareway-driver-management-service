@@ -1,5 +1,7 @@
 package com.fundatech.shareway.drivermanagement.bdd;
 
+import java.util.UUID;
+
 import com.fundatech.shareway.drivermanagement.domain.model.User;
 import com.fundatech.shareway.drivermanagement.domain.repository.UserRepository;
 import io.cucumber.java.en.When;
@@ -16,8 +18,17 @@ public class PublicProfileSteps {
 
     @When("I view the public profile of the driver {string}")
     public void iViewThePublicProfileOfTheDriver(String email) {
-        User user = userRepository.findByEmail(User.normalizeEmail(email))
-                .orElseThrow(() -> new IllegalStateException("No user registered with email " + email));
-        context.getRequest("/api/v1/drivers/" + user.getId() + "/public-profile");
+        context.getRequest("/api/v1/drivers/" + driverId(email) + "/public-profile");
+    }
+
+    @When("I view the full profile of the driver {string}")
+    public void iViewTheFullProfileOfTheDriver(String email) {
+        context.getRequest("/api/v1/drivers/" + driverId(email) + "/profile");
+    }
+
+    private UUID driverId(String email) {
+        return userRepository.findByEmail(User.normalizeEmail(email))
+                .orElseThrow(() -> new IllegalStateException("No user registered with email " + email))
+                .getId();
     }
 }
