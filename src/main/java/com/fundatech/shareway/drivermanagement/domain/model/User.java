@@ -24,6 +24,7 @@ import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 
 @Entity
 @Table(name = "users")
@@ -65,25 +66,50 @@ public class User {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    private User(String email, String passwordHash, String fullName, String phone, Role role) {
+    /**
+     * Whether the user confirmed the email with a one-time code. The column default is {@code true}, so when
+     * Hibernate adds the column to an existing database every account created before email verification
+     * existed is treated as verified. New passengers start unverified.
+     */
+    @ColumnDefault("true")
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified;
+
+    private User(String email, String passwordHash, String fullName, String phone, Role role, boolean emailVerified) {
         this.email = normalizeEmail(email);
         this.passwordHash = passwordHash;
         this.fullName = fullName.trim();
         this.phone = phone.trim();
         this.role = role;
+        this.emailVerified = emailVerified;
         this.createdAt = Instant.now();
     }
 
+    /** A self-registered passenger, pending email verification. */
     public static User registerPassenger(String email, String passwordHash, String fullName, String phone) {
-        return new User(email, passwordHash, fullName, phone, Role.PASSENGER);
+        return new User(email, passwordHash, fullName, phone, Role.PASSENGER, false);
     }
 
+    /** An administrator created from configuration; its email is trusted as verified. */
     public static User createAdmin(String email, String passwordHash, String fullName, String phone) {
-        return new User(email, passwordHash, fullName, phone, Role.ADMIN);
+        return new User(email, passwordHash, fullName, phone, Role.ADMIN, true);
     }
 
     public static String normalizeEmail(String email) {
         return email == null ? null : email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    public void markEmailVerified() {
+        this.emailVerified = true;
+    }
+
+    /** The email with most of the local part hidden, for example {@code l***@upc.edu.pe}. */
+    public String maskedEmail() {
+        int at = email.indexOf('@');
+        if (at <= 0) {
+            return "***";
+        }
+        return email.charAt(0) + "***" + email.substring(at);
     }
 
     public boolean isDriver() {

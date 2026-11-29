@@ -30,6 +30,12 @@ services:
       STORAGE_PATH: /app/storage
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Without BREVO_API_KEY (dev profile) the verification codes are printed in the container log.
+      OTP_SECRET: ${OTP_SECRET:-dev-only-shareway-otp-secret-change-me-0000}
+      TWO_FACTOR_ENABLED: ${TWO_FACTOR_ENABLED:-true}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-ShareWay}
     ports:
       - "8081:8081"
     volumes:
