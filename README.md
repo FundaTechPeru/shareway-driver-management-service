@@ -1,13 +1,15 @@
 # ShareWay - Driver Management Service
 
 Driver Management microservice of **ShareWay**, a university platform for scheduled shared rides with verified drivers.
-It covers user registration and login, driver registration and document verification, vehicles and driver availability.
+It covers user registration with email verification, login with an optional second factor by email, driver registration
+and document verification, vehicles and driver availability.
 
 ## Tech stack
 
 - Java 25, Spring Boot 4.1 (Spring Framework 7, Spring Security 7, Hibernate 7, Jackson 3)
 - PostgreSQL 16 (H2 in memory for tests)
 - JWT (jjwt), springdoc-openapi 3 (Swagger UI)
+- Brevo transactional email API for the one-time codes (Spring `RestClient`)
 - Cucumber 7 + JUnit Platform, MockMvc
 
 ## Architecture
@@ -24,7 +26,8 @@ Layered DDD layout under `com.fundatech.shareway.drivermanagement`:
 | `infrastructure.persistence` | Spring Data JPA repositories + adapters implementing the domain ports |
 | `infrastructure.messaging` | Domain event publishing on top of Spring application events |
 | `infrastructure.storage` | Local disk storage for driver documents |
-| `infrastructure.security` | JWT issuing/validation and the authentication filter |
+| `infrastructure.security` | JWT issuing/validation, the authentication filter and the one-time code HMAC |
+| `infrastructure.email` | Email adapters (Brevo, console for development) and the Spanish HTML templates |
 | `infrastructure.config` | Security, CORS and OpenAPI configuration |
 | `shared.exception` | Global exception handler and shared exceptions |
 
@@ -43,7 +46,12 @@ docker compose up -d db
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-Outside the `dev`/`test`/`local` profiles you must provide a real `JWT_SECRET`, or the service refuses to start.
+Outside the `dev`/`test`/`local` profiles you must provide a real `JWT_SECRET`, `OTP_SECRET`, `BREVO_API_KEY` and
+`BREVO_SENDER_EMAIL`, or the service refuses to start.
+
+With the `dev` profile and no `BREVO_API_KEY`, the verification and login codes are **printed to the console**
+(a `[DEV ONLY] ... code for ...` warning line) instead of being emailed. Set `BREVO_API_KEY` and `BREVO_SENDER_EMAIL`
+to receive real emails locally.
 
 Or run everything in containers:
 
@@ -69,6 +77,12 @@ Swagger UI: http://localhost:8081/swagger-ui.html · OpenAPI document: http://lo
 | `JWT_SECRET` | none (dev default only under the `dev` profile) | HMAC secret for JWTs (32+ characters). **Required in production**: outside the `dev`/`test`/`local` profiles the service refuses to start when it is missing or still the development example value. For local runs activate the `dev` profile (`--spring.profiles.active=dev`). |
 | `STORAGE_PATH` | `./storage` | Directory for uploaded documents |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | empty | Administrator account created on startup when both are set |
+| `OTP_SECRET` | none (dev default only under the `dev` profile) | HMAC-SHA256 key for the one-time codes. **Required in production**: at least 32 characters, not the development example and different from `JWT_SECRET`. Generate it with `openssl rand -base64 48`. Changing it invalidates the codes already sent. |
+| `TWO_FACTOR_ENABLED` | `true` | `true`: a correct password answers `202` and emails a login code. `false`: `/auth/login` returns the token directly. Email verification at registration is required either way. |
+| `BREVO_API_KEY` | empty | Brevo API key (`api-key` header). **Required in production**; without it only the `dev`/`test`/`local` profiles start and the codes go to the console. |
+| `BREVO_SENDER_EMAIL` | empty | Sender address, **verified in Brevo**. Required when `BREVO_API_KEY` is set. |
+| `BREVO_SENDER_NAME` | `ShareWay` | Sender name shown in the inbox |
+| `BREVO_BASE_URL` | `https://api.brevo.com` | Brevo API base URL (only change it for tests) |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:4200,http://localhost:5173,http://localhost:3000` | Comma-separated allowed origins |
 
 ## API
@@ -82,8 +96,11 @@ that is not a UUID returns `400`.
 | GET | `/actuator/health` | Public | Health check |
 | GET | `/v3/api-docs` | Public | OpenAPI document |
 | GET | `/swagger-ui.html` | Public | Swagger UI |
-| POST | `/api/v1/auth/register` | Public | Register a passenger account (`201`, `409` duplicate email) |
-| POST | `/api/v1/auth/login` | Public | Log in, returns `{accessToken, tokenType, expiresIn}` (`401` bad credentials) |
+| POST | `/api/v1/auth/register` | Public | Register a passenger account pending email verification and email a code (`201` with the challenge, `409` duplicate email, `503` email not sent) |
+| POST | `/api/v1/auth/login` | Public | Log in: `202` with a `LOGIN_2FA` challenge, or `200` `{accessToken, tokenType, expiresIn}` when `TWO_FACTOR_ENABLED=false` (`401` bad credentials, `403` `EMAIL_NOT_VERIFIED`) |
+| POST | `/api/v1/auth/email/verify` | Public | `{challengeId, code}`: confirm the email and get a token (`401` wrong code, `410` expired/locked/used) |
+| POST | `/api/v1/auth/2fa/verify` | Public | `{challengeId, code}`: complete a two-factor login and get a token (`401`, `410`) |
+| POST | `/api/v1/auth/challenges/resend` | Public | `{challengeId}`: email a new code (`202`, `410`, `429` cooldown or limit) |
 | GET | `/api/v1/users/me` | Authenticated | Profile of the current user |
 | POST | `/api/v1/users/me/driver-profile` | Authenticated | Register as a driver: role becomes `DRIVER`, status `PENDING_VERIFICATION` (`409` already a driver or license taken) |
 | GET | `/api/v1/users/me/driver-profile` | Authenticated | Driver profile (`404` if not a driver) |
@@ -100,6 +117,69 @@ that is not a UUID returns `400`.
 | GET | `/api/v1/drivers/{id}/vehicle` | ADMIN | Current vehicle of a driver (`404` if the driver has none) |
 | PUT | `/api/v1/drivers/me/availability` | DRIVER | Replace my weekly availability |
 | GET | `/api/v1/drivers/me/availability` | DRIVER | My weekly availability, ordered by day and start time |
+
+### Email verification and two-factor login
+
+```
+REGISTER: POST /auth/register  -> 201 {..., emailVerificationRequired: true, challengeId, maskedEmail, expiresIn: 600, resendAvailableIn: 60}
+          POST /auth/email/verify {challengeId, code} -> 200 {accessToken, tokenType, expiresIn}
+LOGIN:    POST /auth/login     -> 202 {twoFactorRequired: true, purpose: "LOGIN_2FA", challengeId, maskedEmail, expiresIn: 300, resendAvailableIn: 60}
+          POST /auth/2fa/verify {challengeId, code}   -> 200 {accessToken, tokenType, expiresIn}
+          (email not verified yet -> 403 {code: "EMAIL_NOT_VERIFIED", challengeId, purpose: "EMAIL_VERIFICATION", maskedEmail, expiresIn, resendAvailableIn}
+           and a new verification code is emailed; confirm it with /auth/email/verify)
+RESEND:   POST /auth/challenges/resend {challengeId} -> 202 {expiresIn, resendAvailableIn, remainingResends}
+```
+
+Rules:
+
+- Codes have 6 digits from `SecureRandom` and are single use. They expire after **10 minutes** (`EMAIL_VERIFICATION`)
+  or **5 minutes** (`LOGIN_2FA`).
+- Only `HMAC-SHA256(OTP_SECRET, challengeId + ":" + code)` is stored (table `verification_challenges`), and codes are
+  compared with `MessageDigest.isEqual` (constant time). The code never appears in production logs; the console
+  sender that prints it only exists under the `dev`/`test`/`local` profiles.
+- **5 wrong codes** lock the challenge: the fifth answers `401` with `remainingAttempts: 0`, after that `410 CHALLENGE_LOCKED`.
+- **Resend**: 60 s cooldown, at most 3 resends per challenge. Each resend replaces the previous code and restarts its
+  validity, so it also works after the code expired.
+- Opening a new challenge (a new login, or a new verification code at login) invalidates the open challenge of the same
+  user and purpose.
+- `TWO_FACTOR_ENABLED=false` returns the token straight from `/auth/login`, so the web, mobile and admin clients keep
+  working while they are updated. Email verification at registration is always on.
+- The `users.email_verified` column is created with `DEFAULT true`, so **every account that existed before this change
+  is verified**. New passengers start unverified; the administrator created from `ADMIN_EMAIL` starts verified.
+  Accounts with a fake email cannot pass two-factor login and must be recreated with a real one.
+- If the email cannot be sent the request fails with `503 EMAIL_DELIVERY_FAILED` and nothing is saved (at registration
+  the account is not created, so the user can retry).
+- Brevo: `POST https://api.brevo.com/v3/smtp/email` with the `api-key` header. Two Spanish HTML templates with the
+  ShareWay colors (`#0F5F73`, `#F2A31B`): "Confirma tu correo" and "Tu código para iniciar sesión". The sender must be
+  verified in Brevo and the first emails may land in spam. For test accounts, Gmail aliases such as
+  `you+passenger1@gmail.com` are different ShareWay accounts whose codes all reach the same inbox.
+
+Verification error codes (`code` field of the error body):
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 401 | `INVALID_CODE` | Wrong code; `remainingAttempts` says how many are left |
+| 403 | `EMAIL_NOT_VERIFIED` | Login with a correct password on an unverified account; carries the new challenge |
+| 410 | `CODE_EXPIRED` | The code expired; request a new one with `/auth/challenges/resend` |
+| 410 | `CHALLENGE_LOCKED` | 5 wrong codes; log in (or register) again |
+| 410 | `CHALLENGE_UNAVAILABLE` | Unknown, already used, replaced, or sent to the wrong endpoint |
+| 429 | `RESEND_COOLDOWN` | Too soon; `resendAvailableIn` and the `Retry-After` header give the seconds to wait |
+| 429 | `RESEND_LIMIT_REACHED` | 3 resends already used; log in (or register) again |
+| 503 | `EMAIL_DELIVERY_FAILED` | Brevo rejected the message or did not answer |
+
+Decisions taken while implementing (plan section 4.2):
+
+- The account state is the boolean `emailVerified` (`false` = the plan's `PENDING_EMAIL`, `true` = `ACTIVE`); there is no
+  separate status column.
+- The register response keeps the previous user fields (`id`, `email`, `fullName`, ...) and adds the challenge fields, so
+  existing clients do not break. `userId` repeats `id`.
+- The challenge id is part of the HMAC input, so the same code hashes differently in every challenge.
+- Failed attempts are kept across resends, so resending never grants more than 5 guesses per challenge.
+- A code that does not have 6 digits answers `400` and does not use an attempt.
+- The challenge row is locked (`SELECT ... FOR UPDATE`) while a code is checked, so parallel guesses cannot exceed the limit.
+- Per-IP rate limiting of `/auth/*` belongs to the API gateway (plan 4.3, item 2); this service limits attempts per challenge.
+- `TWO_FACTOR_ENABLED` defaults to `true` (secure by default); set it to `false` explicitly while the clients catch up.
+- Old challenges are not purged yet; they are small and can be deleted later by `created_at`.
 
 ### Driver verification
 
@@ -165,6 +245,12 @@ Every error uses the same body:
 | 403 | Authenticated but the role is not allowed |
 | 404 | Resource not found or not owned by the caller |
 | 409 | Duplicate data or conflicting state |
+| 410 | Verification challenge expired, locked or no longer valid |
+| 429 | Code resend too soon or over the limit |
+| 503 | The verification email could not be sent |
+
+The verification endpoints add a `code` field (and `remainingAttempts` or the challenge when it applies); see
+[Email verification and two-factor login](#email-verification-and-two-factor-login).
 
 ## Git workflow (GitFlow)
 
@@ -174,7 +260,8 @@ Every error uses the same body:
 - `fix/<name>`: corrections after integration, same flow as features.
 
 Feature branches, in order: `feature/project-setup`, `feature/user-auth`, `feature/us16-driver-registration`,
-`feature/us17-document-upload`, `feature/us18-vehicle-registration`, `feature/us19-driver-availability`.
+`feature/us17-document-upload`, `feature/us18-vehicle-registration`, `feature/us19-driver-availability`,
+`feature/us-xx-email-verification-2fa`.
 
 Every branch must pass `mvn -B clean verify` before it is merged. CI runs the same command on pushes and pull requests to `main` and `develop`.
 
