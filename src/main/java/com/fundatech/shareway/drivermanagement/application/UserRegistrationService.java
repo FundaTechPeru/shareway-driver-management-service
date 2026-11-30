@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import com.fundatech.shareway.drivermanagement.domain.model.EmergencyContact;
 import com.fundatech.shareway.drivermanagement.domain.model.User;
+import com.fundatech.shareway.drivermanagement.domain.model.VerificationPurpose;
 import com.fundatech.shareway.drivermanagement.domain.repository.UserRepository;
 import com.fundatech.shareway.drivermanagement.shared.exception.ConflictException;
 import com.fundatech.shareway.drivermanagement.shared.exception.ResourceNotFoundException;
@@ -16,21 +17,29 @@ public class UserRegistrationService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final VerificationChallengeService challengeService;
 
-    public UserRegistrationService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserRegistrationService(UserRepository userRepository, PasswordEncoder passwordEncoder,
+                                   VerificationChallengeService challengeService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.challengeService = challengeService;
     }
 
+    /**
+     * Creates an unverified passenger and emails the verification code. If the email cannot be sent the account
+     * is not created, so the user can simply try again.
+     */
     @Transactional
-    public User register(RegisterUserCommand command) {
+    public Registration register(RegisterUserCommand command) {
         String email = User.normalizeEmail(command.email());
         if (userRepository.existsByEmail(email)) {
             throw new ConflictException("Email is already registered");
         }
         User user = User.registerPassenger(email, passwordEncoder.encode(command.password()),
                 command.fullName(), command.phone());
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+        return new Registration(saved, challengeService.issue(saved, VerificationPurpose.EMAIL_VERIFICATION));
     }
 
     @Transactional
