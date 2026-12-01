@@ -8,6 +8,7 @@ import com.fundatech.shareway.drivermanagement.domain.model.VerificationPurpose;
 import com.fundatech.shareway.drivermanagement.domain.repository.UserRepository;
 import com.fundatech.shareway.drivermanagement.shared.exception.ConflictException;
 import com.fundatech.shareway.drivermanagement.shared.exception.ResourceNotFoundException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,17 +19,22 @@ public class UserRegistrationService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final VerificationChallengeService challengeService;
+    private final boolean autoVerifyEmail;
 
     public UserRegistrationService(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                                   VerificationChallengeService challengeService) {
+                                   VerificationChallengeService challengeService,
+                                   @Value("${app.auth.auto-verify-email:false}") boolean autoVerifyEmail) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.challengeService = challengeService;
+        this.autoVerifyEmail = autoVerifyEmail;
     }
 
     /**
      * Creates an unverified passenger and emails the verification code. If the email cannot be sent the account
-     * is not created, so the user can simply try again.
+     * is not created, so the user can simply try again. When {@code app.auth.auto-verify-email=true} the account
+     * is created already verified and no code is sent, so the returned {@link Registration#challenge()} is
+     * {@code null}; this is a seeding switch, not a normal path, and must stay off in production.
      */
     @Transactional
     public Registration register(RegisterUserCommand command) {
@@ -38,8 +44,14 @@ public class UserRegistrationService {
         }
         User user = User.registerPassenger(email, passwordEncoder.encode(command.password()),
                 command.fullName(), command.phone());
+        if (autoVerifyEmail) {
+            user.markEmailVerified();
+        }
         User saved = userRepository.save(user);
-        return new Registration(saved, challengeService.issue(saved, VerificationPurpose.EMAIL_VERIFICATION));
+        IssuedChallenge challenge = autoVerifyEmail
+                ? null
+                : challengeService.issue(saved, VerificationPurpose.EMAIL_VERIFICATION);
+        return new Registration(saved, challenge);
     }
 
     @Transactional

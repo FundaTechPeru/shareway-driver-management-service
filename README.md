@@ -84,6 +84,7 @@ Swagger UI: http://localhost:8081/swagger-ui.html · OpenAPI document: http://lo
 | `BREVO_SENDER_NAME` | `ShareWay` | Sender name shown in the inbox |
 | `BREVO_BASE_URL` | `https://api.brevo.com` | Brevo API base URL (only change it for tests) |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:4200,http://localhost:5173,http://localhost:3000` | Comma-separated allowed origins |
+| `AUTO_VERIFY_EMAIL` | `false` | Seeding switch. With `true`, `POST /auth/register` creates accounts already email-verified and sends no verification code; the response then carries `emailVerificationRequired=false` and no challenge fields. Flip it on only while loading demo data from a script and switch it back off afterwards. |
 
 ## API
 
