@@ -102,6 +102,9 @@ that is not a UUID returns `400`.
 | POST | `/api/v1/auth/2fa/verify` | Public | `{challengeId, code}`: complete a two-factor login and get a token (`401`, `410`) |
 | POST | `/api/v1/auth/challenges/resend` | Public | `{challengeId}`: email a new code (`202`, `410`, `429` cooldown or limit) |
 | GET | `/api/v1/users/me` | Authenticated | Profile of the current user |
+| PATCH | `/api/v1/users/me` | Authenticated | Edit the current user: `{fullName?, phone?}`; at least one field, email is not editable here |
+| PUT | `/api/v1/users/me/password` | Authenticated | Change the password: `{currentPassword, newPassword}` → `204`; `422` `INVALID_CURRENT_PASSWORD` or `PASSWORD_UNCHANGED` (never 401, so the session stays open) |
+| POST | `/api/v1/users/me/deletion` | Authenticated | Anonymize the account in place: `{password}` → `204`; `422` `INVALID_CURRENT_PASSWORD`, `403` `ADMIN_ACCOUNT` (admins cannot delete themselves from here). `POST` on a subresource because some proxies drop the body of a `DELETE`. After it, this and any other service answer `401` to a token of the account and `/drivers/{id}/public-profile` answers `404` |
 | POST | `/api/v1/users/me/driver-profile` | Authenticated | Register as a driver: role becomes `DRIVER`, status `PENDING_VERIFICATION` (`409` already a driver or license taken) |
 | GET | `/api/v1/users/me/driver-profile` | Authenticated | Driver profile (`404` if not a driver) |
 | GET | `/api/v1/drivers/{id}/public-profile` | Authenticated | Public driver profile: `fullName`, `driverStatus`, `licenseNumber` (`404` if not a driver) |
