@@ -75,6 +75,14 @@ public class User {
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified;
 
+    /**
+     * When the user asked to delete the account, {@code null} while the account is active. A deleted user is
+     * anonymized in place (see {@link #delete}): the row stays because other services (trips, payments)
+     * still point to the id, but the profile is wiped and the token flows must refuse it.
+     */
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
     private User(String email, String passwordHash, String fullName, String phone, Role role, boolean emailVerified) {
         this.email = normalizeEmail(email);
         this.passwordHash = passwordHash;
@@ -127,6 +135,44 @@ public class User {
         this.emergencyContact = emergencyContact;
         this.role = Role.DRIVER;
         this.driverStatus = DriverStatus.PENDING_VERIFICATION;
+    }
+
+    /**
+     * Replaces the contact data from "Edit my account" (US-36). Both arguments are optional; a {@code null} keeps
+     * the field as it is, so the caller can send only the ones the user actually changed. The email is not
+     * editable here: changing it would need a new verification flow.
+     */
+    public void updateContact(String newFullName, String newPhone) {
+        if (newFullName != null) {
+            this.fullName = newFullName.trim();
+        }
+        if (newPhone != null) {
+            this.phone = newPhone.trim();
+        }
+    }
+
+    /** Replaces the password hash from "Change my password" (US-36). The caller must hash the new password. */
+    public void changePassword(String newPasswordHash) {
+        this.passwordHash = newPasswordHash;
+    }
+
+    /**
+     * Anonymizes the account in place (US-36). The id stays the same so other services' references keep working,
+     * but the email is freed, the contact data is wiped and the password is replaced by a hash the user cannot
+     * know. {@link #isDeleted()} is true afterwards; the token flows must then refuse this account.
+     */
+    public void delete(String anonymizedEmail, String randomPasswordHash, Instant now) {
+        this.email = normalizeEmail(anonymizedEmail);
+        this.passwordHash = randomPasswordHash;
+        this.fullName = "Usuario eliminado";
+        this.phone = "000000000";
+        this.licenseNumber = null;
+        this.emergencyContact = null;
+        this.deletedAt = now;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
     }
 
     /**
