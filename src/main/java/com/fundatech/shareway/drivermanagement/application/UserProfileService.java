@@ -34,13 +34,13 @@ public class UserProfileService {
 
     /**
      * Public profile of a driver for any authenticated user (US-07). Returns 404 when the user does
-     * not exist or is not a driver, so a passenger can only look up real drivers.
+     * not exist, is not a driver, or has deleted the account, so a passenger can only look up real drivers.
      */
     @Transactional(readOnly = true)
     public User getPublicDriverProfile(UUID driverId) {
         User user = userRepository.findById(driverId)
                 .orElseThrow(() -> new ResourceNotFoundException("Driver not found"));
-        if (!user.isDriver()) {
+        if (!user.isDriver() || user.isDeleted()) {
             throw new ResourceNotFoundException("Driver not found");
         }
         return user;

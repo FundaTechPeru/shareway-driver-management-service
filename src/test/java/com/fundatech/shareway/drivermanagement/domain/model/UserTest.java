@@ -74,6 +74,51 @@ class UserTest {
                 .isEqualTo("l***@gmail.com");
     }
 
+    @Test
+    void updateContactReplacesOnlyTheFieldsGiven() {
+        User user = passenger();
+
+        user.updateContact("Carlos A. Diaz", null);
+        assertThat(user.getFullName()).isEqualTo("Carlos A. Diaz");
+        assertThat(user.getPhone()).isEqualTo("+51987654321");
+
+        user.updateContact(null, " +51999888777 ");
+        assertThat(user.getFullName()).isEqualTo("Carlos A. Diaz");
+        assertThat(user.getPhone()).isEqualTo("+51999888777");
+    }
+
+    @Test
+    void changePasswordSwapsTheStoredHash() {
+        User user = passenger();
+
+        user.changePassword("new-hash");
+
+        assertThat(user.getPasswordHash()).isEqualTo("new-hash");
+    }
+
+    @Test
+    void deleteAnonymizesTheAccountInPlace() {
+        User driver = passenger();
+        driver.registerAsDriver("Q12345678", new EmergencyContact("Rosa Diaz", "+51911222333", "Mother"));
+        java.time.Instant now = java.time.Instant.parse("2026-11-30T12:00:00Z");
+
+        driver.delete("deleted+whatever@shareway.invalid", "random-hash", now);
+
+        assertThat(driver.isDeleted()).isTrue();
+        assertThat(driver.getDeletedAt()).isEqualTo(now);
+        assertThat(driver.getEmail()).isEqualTo("deleted+whatever@shareway.invalid");
+        assertThat(driver.getFullName()).isEqualTo("Usuario eliminado");
+        assertThat(driver.getPhone()).isEqualTo("000000000");
+        assertThat(driver.getPasswordHash()).isEqualTo("random-hash");
+        assertThat(driver.getLicenseNumber()).isNull();
+        assertThat(driver.getEmergencyContact()).isNull();
+    }
+
+    @Test
+    void anActiveUserIsNotDeleted() {
+        assertThat(passenger().isDeleted()).isFalse();
+    }
+
     private static User passenger() {
         return User.registerPassenger("carlos.diaz@upc.edu.pe", "hash", "Carlos Diaz", "+51987654321");
     }
