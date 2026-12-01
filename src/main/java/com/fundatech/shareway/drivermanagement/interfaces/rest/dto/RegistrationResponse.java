@@ -35,6 +35,11 @@ public record RegistrationResponse(
     public static RegistrationResponse from(Registration registration) {
         User user = registration.user();
         IssuedChallenge challenge = registration.challenge();
+        if (challenge == null) {
+            return new RegistrationResponse(user.getId(), user.getEmail(), user.getFullName(), user.getPhone(),
+                    user.getRole(), user.getDriverStatus(), user.isEmailVerified(), user.getCreatedAt(), user.getId(),
+                    false, null, null, user.maskedEmail(), 0L, 0L);
+        }
         return new RegistrationResponse(user.getId(), user.getEmail(), user.getFullName(), user.getPhone(),
                 user.getRole(), user.getDriverStatus(), user.isEmailVerified(), user.getCreatedAt(), user.getId(),
                 true, challenge.purpose(), challenge.challengeId(), challenge.maskedEmail(), challenge.expiresIn(),
